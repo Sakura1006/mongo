@@ -1,3 +1,22 @@
 *.vcproj -crlf -diff -merge
 *.pbxproj -crlf -diff -merge
 *.sh text eol=lf
+* text=auto
+*.cpp text eol=lf
+*.h text eol=lf
+*.c text eol=lf
+*.hpp text eol=lf
+*.ipp text eol=lf
+*.idl text eol=lf
+*.S text eol=lf
+*.asm text eol=lf
+*.sln text eol=lf
+*.vcxproj text eol=lf
+*.filters text eol=lf
+*.py text eol=lf
+*.js text eol=lf
+*.yml text eol=lf
+*.rst text eol=lf
+*.csv text eol=lf
+*.svg text eol=lf
+*.mc text eol=lf

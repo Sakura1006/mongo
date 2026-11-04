@@ -48,6 +48,7 @@
 
 #include "mongo/bson/simple_bsonobj_comparator.h"
 #include "mongo/db/audit.h"
+#include "mongo/db/auth/authorization_session.h"
 #include "mongo/db/catalog/commit_quorum_options.h"
 #include "mongo/db/client.h"
 #include "mongo/db/commands/server_status_metric.h"
@@ -63,6 +64,7 @@
 #include "mongo/util/assert_util.h"
 #include "mongo/util/fail_point.h"
 #include "mongo/util/hex.h"
+#include "mongo/util/net/socket_utils.h"
 #include "mongo/util/scopeguard.h"
 #include "mongo/util/str.h"
 
@@ -2199,12 +2201,69 @@ void TopologyCoordinator::fillHelloForReplSet(std::shared_ptr<HelloResponse> res
     }
 
     invariant(!_rsConfig.members().empty());
+    const MemberConfig& selfConfig = _rsConfig.getMemberAt(_selfIndex);
+    const ReplSetTagConfig tagConfig = _rsConfig.getTagConfig();
+
+    bool enableProxy = true;
+    std::string proxyTag;
+    std::string raddr;
+    auto client = Client::getCurrent();
+    if (!client->hasRemote()) {
+        enableProxy = false;
+    } else if (client->getRemote().isLocalHost() || isSelfHost(client->getRemote()) ||
+               !selfConfig.hasTags()) {
+        enableProxy = false;
+    } else {
+        std::string publicAddr;
+        std::string defaultTagKey = serverGlobalParams.vpc_tag;
+        if (IPv6Enabled()) {
+            defaultTagKey = defaultTagKey + "v6";
+        }
+        for (MemberConfig::TagIterator tag = selfConfig.tagsBegin();
+             tag != selfConfig.tagsEnd();
+             ++tag) {
+            std::string tagKey = tagConfig.getTagKey(*tag);
+            std::string tagValue = tagConfig.getTagValue(*tag);
+            if (HostAndPort(tagValue).host() == client->session()->local().host()) {
+                proxyTag = tagKey;
+                raddr = tagValue;
+                break;
+            }
+            if (tagKey == defaultTagKey) {
+                publicAddr = tagValue;
+            }
+        }
+        if (proxyTag.empty() && !publicAddr.empty()) {
+            proxyTag = defaultTagKey;
+            raddr = publicAddr;
+        }
+        if (proxyTag.empty()) {
+            enableProxy = false;
+        } else {
+            auto authSession = AuthorizationSession::get(client);
+            auto nameIter = authSession->getAuthenticatedUserNames();
+            for (; nameIter.more(); nameIter.next()) {
+                if (nameIter->getUser() == "__system") {
+                    enableProxy = false;
+                    break;
+                }
+            }
+        }
+    }
 
     for (const auto& member : _rsConfig.members()) {
         if (member.isHidden() || member.getSecondaryDelay() > Seconds{0}) {
             continue;
         }
         auto hostView = member.getHostAndPort(horizonString);
+        if (enableProxy && member.hasTags()) {
+            for (MemberConfig::TagIterator tag = member.tagsBegin(); tag != member.tagsEnd();
+                 ++tag) {
+                if (tagConfig.getTagKey(*tag) == proxyTag) {
+                    hostView = HostAndPort(tagConfig.getTagValue(*tag));
+                }
+            }
+        }
 
         if (member.isElectable()) {
             response->addHost(std::move(hostView));
@@ -2216,20 +2275,24 @@ void TopologyCoordinator::fillHelloForReplSet(std::shared_ptr<HelloResponse> res
     }
 
     response->setReplSetVersion(_rsConfig.getConfigVersion());
-    // Depending on whether or not the client sent a hello/isMaster request, we set the
-    // "isWritablePrimary"/"ismaster" field to false if we are not primary. If we're stepping down,
-    // we're waiting for the Replication State Transition Lock before we can change to secondary,
-    // but we should report "isWritablePrimary"/"ismaster" false to indicate that we can't accept
-    // new writes.
     response->setIsWritablePrimary(myState.primary() && !isSteppingDown());
     response->setIsSecondary(myState.secondary());
 
     const MemberConfig* curPrimary = getCurrentPrimaryMember();
     if (curPrimary) {
-        response->setPrimary(curPrimary->getHostAndPort(horizonString));
+        auto memberHost = curPrimary->getHostAndPort(horizonString);
+        if (enableProxy && curPrimary->hasTags()) {
+            for (MemberConfig::TagIterator tag = curPrimary->tagsBegin();
+                 tag != curPrimary->tagsEnd();
+                 ++tag) {
+                if (tagConfig.getTagKey(*tag) == proxyTag) {
+                    memberHost = HostAndPort(tagConfig.getTagValue(*tag));
+                }
+            }
+        }
+        response->setPrimary(memberHost);
     }
 
-    const MemberConfig& selfConfig = _rsConfig.getMemberAt(_selfIndex);
     if (selfConfig.isArbiter()) {
         response->setIsArbiterOnly(true);
     } else if (selfConfig.getPriority() == 0) {
@@ -2244,19 +2307,21 @@ void TopologyCoordinator::fillHelloForReplSet(std::shared_ptr<HelloResponse> res
     if (!selfConfig.shouldBuildIndexes()) {
         response->setShouldBuildIndexes(false);
     }
-    const ReplSetTagConfig tagConfig = _rsConfig.getTagConfig();
     if (selfConfig.hasTags()) {
         for (MemberConfig::TagIterator tag = selfConfig.tagsBegin(); tag != selfConfig.tagsEnd();
              ++tag) {
             std::string tagKey = tagConfig.getTagKey(*tag);
             if (tagKey[0] == '$') {
-                // Filter out internal tags
                 continue;
             }
             response->addTag(tagKey, tagConfig.getTagValue(*tag));
         }
     }
-    response->setMe(selfConfig.getHostAndPort(horizonString));
+    if (!enableProxy) {
+        response->setMe(selfConfig.getHostAndPort(horizonString));
+    } else {
+        response->setMe(HostAndPort(raddr));
+    }
     if (_iAmPrimary()) {
         response->setElectionId(_electionId);
     }
