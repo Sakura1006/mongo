@@ -79,6 +79,10 @@ configs:
         description: 'Enable IPv6 support (disabled by default)'
         short_name: ipv6
         arg_vartype: Switch
+    'net.vpcTag':
+        description: 'Use which tag as default for VPC connections'
+        short_name: VpcTag
+        arg_vartype: String
     'net.listenBacklog':
         description: 'Set socket listen backlog size'
         short_name: listenBacklog
