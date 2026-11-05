@@ -157,6 +157,31 @@ std::vector<std::string> getAddrsForHost(const std::string& iporhost,
 
 }  // namespace
 
+bool isSelfHost(const HostAndPort& hostAndPort) {
+    std::vector<std::string> myAddrs = serverGlobalParams.bind_ips;
+    if (myAddrs.empty() ||
+        std::any_of(myAddrs.cbegin(), myAddrs.cend(), [](std::string const& addrStr) {
+            return HostAndPort(addrStr, serverGlobalParams.port).isDefaultRoute();
+        })) {
+        myAddrs = getBoundAddrs(IPv6Enabled());
+    }
+
+    const std::vector<std::string> hostAddrs =
+        getAddrsForHost(hostAndPort.host(), serverGlobalParams.port, IPv6Enabled());
+
+    for (std::vector<std::string>::const_iterator i = myAddrs.begin(); i != myAddrs.end();
+         ++i) {
+        for (std::vector<std::string>::const_iterator j = hostAddrs.begin();
+             j != hostAddrs.end();
+             ++j) {
+            if (*i == *j) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool isSelf(const HostAndPort& hostAndPort, ServiceContext* const ctx) {
     if (MONGO_unlikely(failIsSelfCheck.shouldFail())) {
         log() << "failIsSelfCheck failpoint activated, returning false from isSelf; hostAndPort: "
