@@ -67,6 +67,12 @@ bool isSelfFastPath(const HostAndPort& hostAndPort);
 bool isSelfSlowPath(const HostAndPort& hostAndPort, ServiceContext* ctx, Milliseconds timeout);
 
 /**
+ * Returns true if "hostAndPort" has the same IP as any local network interface,
+ * without doing a full OID-based isSelf check.
+ */
+bool isSelfHost(const HostAndPort& hostAndPort);
+
+/**
  * Returns all the IP addresses bound to the network interfaces of this machine.
  * This requires a syscall. If the ipv6enabled parameter is true, both IPv6 AND IPv4
  * addresses will be returned.
