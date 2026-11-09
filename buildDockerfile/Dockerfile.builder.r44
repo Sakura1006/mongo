@@ -1,0 +1,23 @@
+FROM debian:10
+
+RUN echo "deb http://archive.debian.org/debian buster main" > /etc/apt/sources.list && \
+    echo "deb http://archive.debian.org/debian-security buster/updates main" >> /etc/apt/sources.list
+
+RUN apt update -o Acquire::Check-Valid-Until=false && \
+    apt install -y \
+    build-essential \
+    python3 python3-pip python3-dev \
+    libssl-dev \
+    libcurl4-openssl-dev && \
+    rm -rf /var/lib/apt/lists/*
+
+RUN pip3 install \
+    scons \
+    Cheetah3==3.2.6.post1 \
+    PyYAML==5.3.1 \
+    regex==2021.11.10 \
+    psutil==5.8.0 \
+    "pymongo>=3.0,<4.0" \
+    requests==2.26.0 \
+    wrapt==1.12.1 \
+    setuptools
