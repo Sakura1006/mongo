@@ -358,6 +358,12 @@ Status storeServerOptions(const moe::Environment& params) {
         serverGlobalParams.objcheck = params["net.wireObjectCheck"].as<bool>();
     }
 
+    if (params.count("net.vpcTag")) {
+        serverGlobalParams.vpc_tag = params["net.vpcTag"].as<std::string>();
+    } else {
+        serverGlobalParams.vpc_tag = "public";
+    }
+
     if (params.count("net.bindIp")) {
         std::string bind_ip = params["net.bindIp"].as<std::string>();
         if (bind_ip == "*") {

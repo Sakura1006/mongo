@@ -57,6 +57,7 @@ struct ServerGlobalParams {
     static std::string getPortSettingHelpText();
 
     std::vector<std::string> bind_ips;  // --bind_ip
+    std::string vpc_tag;  // --vpcTag, specifies the default tag for VPC connections
     bool enableIPv6 = false;
     bool rest = false;  // --rest
 
